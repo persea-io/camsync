@@ -1,0 +1,42 @@
+#!/bin/bash 
+
+camera_dir_remaining () {
+  space=`df --output=target,avail | grep '/camera' | awk '{print $2}'`
+  space_readable=`df --human --output=target,avail | grep '/camera' | awk '{print $2}'`
+}
+
+exec 9>/var/lock/campurge
+if ! flock -n 9  ; then
+    echo `date` "Another instance of campurge is is running" >> ${logfile};
+    exit 1
+fi
+
+logfile=/var/log/campurge
+MIN_FREESPACE=100000
+MAXAGE=5760
+
+echo -n `date` >> ${logfile}
+echo -n ' ' >> ${logfile}
+camera_dir_remaining
+echo ${space_readable} &>> ${logfile}
+age_step=480
+while [[ ${MAXAGE} -gt 20 ]] && [ ${space} -lt $MIN_FREESPACE ] ; do
+  echo -n ${space_readable}' ' &>> ${logfile}
+  echo "Removing files older than ${MAXAGE} minutes" &>> ${logfile}
+  find /camera -type f -mmin +${MAXAGE} -print -delete | grep -iv 'No such file' &>> ${logfile}
+  find /camera -type d -empty -delete
+  let MAXAGE=${MAXAGE}-${age_step}
+
+  if [[ ${age_step} -gt 120 ]]
+  then
+	let age_step=${age_step}-30
+  elif [[ ${age_step} -gt 30 ]]
+  then
+  	let age_step=${age_step}-10
+  else
+	age_step=10
+  fi
+
+  camera_dir_remaining
+
+done

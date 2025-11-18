@@ -1,0 +1,32 @@
+#!/bin/bash -x
+
+logfile=/var/log/camsync
+
+dst_user=root
+dst_host=104-238-213-186.cloud-xip.com
+ssh_key=/root/.ssh/id_rsa
+minutes_back=480
+
+exec 9>/var/lock/camsync
+if ! flock -n 9  ; then
+    echo `date` "Another instance of camsync is is running" >> ${logfile};
+    exit 1
+fi
+
+echo `date` Started >> ${logfile}
+
+ssh -i ${ssh_key} ${dst_user}@${dst_host} "/usr/local/bin/campurge"
+
+listfile=/tmp/camsync.$$.files
+
+cd /camera
+find . -mmin -${minutes_back} -type f > ${listfile}
+
+rsync -itWR --temp-dir=/tmp --block-size=131072 --files-from=${listfile} \
+  -e "ssh -i ${ssh_key}" \
+  /camera ${dst_user}@${dst_host}:/camera &>> ${logfile}
+
+rm ${listfile}
+
+echo `date` Completed >> ${logfile}
+
